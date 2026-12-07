@@ -125,8 +125,15 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .demo{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--in-bg);border-radius:10px;padding:10px 12px;font-size:.9rem;margin-bottom:4px}
 .more{margin-top:10px}
 .ipct{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.ipct.ok{color:var(--in)}
+.ipct.bad{color:var(--danger)}
+.prog{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 14px}
+.prog b{display:block;font-size:.95rem;font-variant-numeric:tabular-nums}
+.terms{margin:6px 0 0;font-size:.85rem;color:var(--muted)}
+.terms dt{font-weight:600;color:var(--ink);margin-top:10px}
+.terms dd{margin:2px 0 0}
 .more summary{cursor:pointer;font-size:.85rem;color:var(--muted);padding:4px 0}
-.hide .tot,.hide .big,.hide .ptxt,.hide .stats b,.hide .take,.hide .rule summary span,.hide input[type=number],.hide .money,.hide .iamt,.hide .cyc .amt,.hide .gtxt,.hide .mtab td:not(:first-child){filter:blur(7px)}
+.hide .tot,.hide .big,.hide .ptxt,.hide .prog b,.hide .stats b,.hide .take,.hide .rule summary span,.hide input[type=number],.hide .money,.hide .iamt,.hide .cyc .amt,.hide .gtxt,.hide .mtab td:not(:first-child){filter:blur(7px)}
 .hide input[type=number]:focus,.hide .money:focus{filter:none}
 @media (hover:hover){.add:hover,.take:hover{filter:brightness(1.08)}.btn:hover{background:var(--line)}.btn.pri:hover{background:var(--accent);filter:brightness(1.08)}}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -175,6 +182,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <span class="lbl">Harus diinvestasikan</span>
     <p class="big" id="tTarget">Rp 0</p>
     <div class="pbar" id="pbar" hidden><div class="pfill" id="pfill"></div></div>
+    <div class="prog" id="prog" hidden>
+      <div><span class="lbl">Target total</span><b id="pgT">Rp 0</b></div>
+      <div><span class="lbl">Terpenuhi</span><b id="pgD">Rp 0</b></div>
+      <div><span class="lbl">Sisa target</span><b id="pgR">Rp 0</b></div>
+    </div>
     <p class="ptxt" id="ptxt" hidden></p>
     <p class="ptxt" id="lastCyc" hidden></p>
     <button class="take" id="takeBtn" onclick="takeAll()" hidden></button>
@@ -185,6 +197,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
       <div><span class="lbl">Saldo di tas</span><b id="tTas">Rp 0</b></div>
       <div><span class="lbl">Saldo di bank</span><b id="tBank">Rp 0</b></div>
     </div>
+    <p class="qwarn" id="balWarn" hidden></p>
     <details class="more">
       <summary>Rincian hitungan</summary>
       <div class="stats">
@@ -192,6 +205,15 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <div><span class="lbl">Total investasi sejak awal</span><b id="dLife">Rp 0</b></div>
         <div id="dCredRow" hidden><span class="lbl">Kredit kelebihan investasi</span><b id="dCred">Rp 0</b></div>
       </div>
+    </details>
+    <details class="more">
+      <summary>Arti istilah</summary>
+      <dl class="terms">
+        <dt>Pemasukan sudah diproses</dt><dd>Bagian pemasukan yang kewajiban investasinya sudah terpenuhi. Dihitung dari investasi aktual dibagi persen pemasukan itu.</dd>
+        <dt>Pemasukan belum diproses</dt><dd>Pemasukan yang masih menunggu investasi. Investasi memprosesnya mulai dari yang paling lama.</dd>
+        <dt>Harus diinvestasikan (target)</dt><dd>Investasi yang masih diperlukan untuk memenuhi kewajiban semua pemasukan yang belum diproses. Kewajiban satu pemasukan adalah nominalnya dikali persennya.</dd>
+        <dt>Saldo di tas / di bank</dt><dd>Uang sebenarnya menurut catatanmu. Hanya berubah oleh pemasukan, pemindahan, dan investasi aktual, bukan oleh pemasukan yang dianggap sudah diproses.</dd>
+      </dl>
     </details>
 
     <details class="rule">
@@ -235,7 +257,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     </div>
     <div class="fields" style="margin-top:12px">
       <label class="span2">Jumlah (Rp)<input id="qAmt" class="money" inputmode="numeric" autocomplete="off" placeholder="0" oninput="fmtInput(this);checkWarn()"></label>
-      <label>Tanggal<input id="qDate" type="date"></label>
+      <label>Tanggal<input id="qDate" type="date" onchange="checkWarn()"></label>
       <label>Catatan<input id="qNote" type="text" maxlength="120" autocomplete="off" placeholder="Boleh kosong"></label>
     </div>
     <p class="qwarn" id="qWarn" hidden></p>
@@ -296,10 +318,18 @@ window.fmtInput = el => {
 const BADGE = {tas: "Masuk ke tas", bank: "Masuk ke bank", pindah: "Tas ke bank", invest: "Investasi"};
 const shortDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + "T00:00:00").toLocaleDateString("id-ID", {day: "2-digit", month: "short"}) : "-";
 const monthLabel = k => k ? new Date(k + "-01T00:00:00").toLocaleDateString("id-ID", {month: "long", year: "numeric"}) : "Tanpa tanggal";
-function summaryHtml(r) {
-  const amt = r.type === "tas" || r.type === "bank" ? "+ " + f(r.amount) : f(r.amount);
-  const pc = r.type === "tas" || r.type === "bank" ? `<span class="ipct">${rowPct(r)}%</span>` : "";
-  return `<span class="idate">${shortDate(r.date)}</span><span class="imid"><span class="badge b-${r.type}">${BADGE[r.type]}</span>${pc}${r.note ? `<span class="inote">${esc(r.note)}</span>` : ""}</span><span class="iamt a-${r.type}">${amt}</span>`;
+function summaryHtml(r, cx, i) {
+  const isIn = r.type === "tas" || r.type === "bank";
+  const amt = isIn ? "+ " + f(r.amount) : f(r.amount);
+  let pc = "";
+  if (isIn) {
+    const p = rowPct(r), n = cx && cx.info[i];
+    pc = `<span class="ipct">${p}%${r.amount > 0 ? " · kewajiban " + f(n ? n.ob : Math.round(r.amount * p / 100)) : ""}</span>`;
+    if (n && n.ob > 0 && n.left <= 0) pc += `<span class="ipct ok">terpenuhi</span>`;
+    else if (n && n.met > 0) pc += `<span class="ipct">terpenuhi ${f(n.met)} dari ${f(n.ob)}</span>`;
+  }
+  const ov = cx && cx.over[i] ? `<span class="ipct bad">melebihi saldo ${f(cx.over[i])}</span>` : "";
+  return `<span class="idate">${shortDate(r.date)}</span><span class="imid"><span class="badge b-${r.type}">${BADGE[r.type]}</span>${pc}${ov}${r.note ? `<span class="inote">${esc(r.note)}</span>` : ""}</span><span class="iamt a-${r.type}">${amt}</span>`;
 }
 
 // Aturan investasi (satu untuk semua): batas Rp 500.000, 10% di bawah batas, 20% mulai dari batas.
@@ -320,7 +350,7 @@ function clean(rows) {
     const date = String(r.date || ""), note = String(r.note || "").slice(0, 120);
     if (TYPES.includes(r.type)) {
       const o = {date: date, type: r.type, amount: num(r.amount, 0, 0, Infinity), note: note};
-      if (r.type !== "pindah" && r.rl) o.rl = cleanRule(r.rl);
+      if (r.rl) o.rl = cleanRule(r.rl);
       out.push(o);
     } else {
       // Format lama: satu baris berisi uang masuk dan/atau investasi, dipecah jadi baris terpisah.
@@ -417,16 +447,17 @@ function f(n) { n = +n; return (n < 0 ? "-" : "") + "Rp " + Math.abs(n).toLocale
 // 2. Kewajiban investasi satu pemasukan = nominalnya x persennya. "Harus diinvestasikan" = jumlah kewajiban dari semua pemasukan yang belum diproses.
 // 3. Investasi aktual dialokasikan ke pemasukan yang belum diproses dengan urutan FIFO (yang tertua dulu).
 //    Investasi X pada pemasukan berpersen p memproses pemasukan sebesar X / p. Sisa pemasukan itu tetap menunggu kalau investasinya baru sebagian.
-// 4. Siklus selesai kalau seluruh kewajiban pemasukan yang tercatat sudah terpenuhi oleh sebuah investasi. Angka siklus kembali ke 0, riwayat dan saldo tetap.
+// 4. Siklus selesai begitu seluruh kewajiban pemasukan yang tercatat terpenuhi, baik oleh investasi maupun oleh kredit. Angka siklus kembali ke 0, riwayat dan saldo tetap.
 // 5. Kelebihan investasi tidak hilang dan nominalnya tidak diubah: disimpan sebagai kredit, lalu dialokasikan ke pemasukan berikutnya begitu pemasukan itu dicatat.
 //    Investasi yang dicatat sebelum ada pemasukan di siklus juga menjadi kredit.
 // 6. Saldo di tas dan saldo di bank adalah uang sebenarnya: bertambah dari pemasukan, berpindah lewat catatan pindah, dan saldo bank hanya berkurang
 //    sebesar investasi aktual. Saldo tidak ikut kembali ke 0 saat siklus selesai, dan tidak dikurangi oleh pemasukan yang dianggap sudah diproses.
+//    Pemindahan atau investasi yang melebihi saldo tercatat tidak diubah, tapi ditandai (over) supaya pengguna bisa melengkapi catatannya.
 const dkey = r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : "9999-99-99";
 function calc() {
   const order = d.map((r, i) => i).sort((a, b) => { const x = dkey(d[a]), y = dkey(d[b]); return x < y ? -1 : x > y ? 1 : a - b; });
   let q = [], inc = 0, inv = 0, alloc = 0, allocAll = 0, credUsed = 0, credit = 0, life = 0, balTas = 0, balBank = 0, last = null;
-  const closed = {};
+  const closed = {}, items = {}, over = {};
   const need = it => Math.round(it.R * it.p / 100);
   const purge = () => { while (q.length && need(q[0]) <= 0) q.shift(); };
   // Alokasi FIFO: mengembalikan sisa uang yang tidak terpakai (hanya ada kalau semua pemasukan sudah terproses).
@@ -434,11 +465,17 @@ function calc() {
     purge();
     while (a > 0 && q.length) {
       const it = q[0], n = need(it);
-      if (a >= n) { a -= n; alloc += n; allocAll += n; q.shift(); }
-      else { it.R -= a * 100 / it.p; alloc += a; allocAll += a; a = 0; }
+      if (a >= n) { a -= n; alloc += n; allocAll += n; it.met += n; q.shift(); }
+      else { it.R -= a * 100 / it.p; alloc += a; allocAll += a; it.met += a; a = 0; }
       purge();
     }
     return a;
+  };
+  const closeCycle = (idx, left) => {
+    if (alloc > 0) closed[idx] = alloc;
+    last = {income: inc, processed: inc, unprocessed: 0, met: alloc, invested: inv, credit: credUsed, excess: left, idx: idx};
+    credit += left;
+    inc = 0; inv = 0; alloc = 0; credUsed = 0; q = [];
   };
   order.forEach(idx => {
     const r = d[idx], a = r.amount;
@@ -446,40 +483,46 @@ function calc() {
       if (r.type === "tas") balTas += a; else balBank += a;
       if (a > 0) {
         inc += a;
-        q.push({R: a, p: rowPct(r)});
+        const it = {R: a, p: rowPct(r), ob: 0, met: 0};
+        it.ob = need(it);
+        items[idx] = it;
+        q.push(it);
         if (credit > 0) { const b = alloc; credit = pay(credit); credUsed += alloc - b; }
+        purge();
+        if (q.length === 0) closeCycle(idx, 0);
       }
-    } else if (r.type === "pindah") { balTas -= a; balBank += a; }
-    else {
+    } else if (r.type === "pindah") {
+      balTas -= a; balBank += a;
+      if (a > 0 && balTas < 0) over[idx] = Math.min(a, -balTas);
+    } else {
       life += a;
       balBank -= a;
       if (a <= 0) return;
+      if (balBank < 0) over[idx] = Math.min(a, -balBank);
       if (inc <= 0) { credit += a; return; }
       inv += a;
       const left = pay(a);
       purge();
-      if (q.length === 0) {
-        closed[idx] = inv;
-        last = {income: inc, processed: inc, unprocessed: 0, invested: inv, excess: left, idx: idx};
-        credit += left;
-        inc = 0; inv = 0; alloc = 0; credUsed = 0;
-      }
+      if (q.length === 0) closeCycle(idx, left);
     }
   });
   let unprocR = 0, tar = 0;
+  const waiting = new Set(q);
   q.forEach(it => { unprocR += it.R; tar += Math.max(0, need(it)); });
+  const info = {};
+  Object.keys(items).forEach(k => { const it = items[k]; info[k] = {p: it.p, ob: it.ob, met: it.met, left: waiting.has(it) ? Math.max(0, need(it)) : 0}; });
   return {got: inc, inv: inv, life: life, closed: closed, order: order, tar: tar,
     proc: Math.round(inc - unprocR), unproc: Math.max(0, Math.round(unprocR)), credit: credit, creditUsed: credUsed,
     target: alloc + tar, done: alloc, allocAll: allocAll, balTas: balTas, balBank: balBank, last: last,
-    pctAvg: unprocR > 0 ? tar / unprocR * 100 : 0};
+    pctAvg: unprocR > 0 ? tar / unprocR * 100 : 0, info: info, over: over};
 }
 
 function refresh() {
+  const x = calc(), sug = Math.round(x.tar);
   d.forEach((r, i) => {
     const el = document.getElementById("s" + i);
-    if (el) el.innerHTML = summaryHtml(r);
+    if (el) el.innerHTML = summaryHtml(r, x, i);
   });
-  const x = calc(), sug = Math.round(x.tar);
   const tb = document.getElementById("takeBtn");
   tb.hidden = sug <= 0;
   tb.textContent = "Catat sudah diinvestasikan " + f(sug);
@@ -490,15 +533,28 @@ function refresh() {
   document.getElementById("tInv").textContent = f(x.inv);
   document.getElementById("tTas").textContent = f(x.balTas);
   document.getElementById("tBank").textContent = f(x.balBank);
-  const pb = document.getElementById("pbar"), pt = document.getElementById("ptxt");
-  pb.hidden = pt.hidden = !(x.target > 0);
+  const bw = [];
+  if (x.balTas < 0) bw.push("Saldo di tas negatif (" + f(x.balTas) + ")");
+  if (x.balBank < 0) bw.push("Saldo di bank negatif (" + f(x.balBank) + ")");
+  const bwEl = document.getElementById("balWarn");
+  bwEl.hidden = !bw.length;
+  bwEl.textContent = bw.join(". ") + ". Biasanya ada pemasukan atau pemindahan yang belum dicatat. Cari baris yang bertanda \"melebihi saldo\".";
+  const pb = document.getElementById("pbar"), pr = document.getElementById("prog"), pt = document.getElementById("ptxt");
+  pb.hidden = pr.hidden = !(x.target > 0);
   if (x.target > 0) {
     document.getElementById("pfill").style.width = Math.round(x.done / x.target * 100) + "%";
-    pt.textContent = x.done > 0 ? f(x.done) + " dari " + f(x.target) + " sudah diinvestasikan" + (x.creditUsed > 0 ? " (termasuk kredit " + f(x.creditUsed) + ")" : "") : "Belum ada yang diinvestasikan dari " + f(x.target);
+    document.getElementById("pgT").textContent = f(x.target);
+    document.getElementById("pgD").textContent = f(x.done);
+    document.getElementById("pgR").textContent = f(sug);
   }
+  pt.hidden = !(x.target > 0 && x.creditUsed > 0);
+  if (!pt.hidden) pt.textContent = "Yang terpenuhi sudah termasuk kredit " + f(x.creditUsed) + " dari kelebihan investasi sebelumnya.";
   const lc = document.getElementById("lastCyc");
   lc.hidden = !(x.last && x.got <= 0 && x.inv <= 0);
-  if (!lc.hidden) lc.textContent = "Siklus terakhir selesai: pemasukan " + f(x.last.income) + " diproses penuh dengan investasi " + f(x.last.invested) + (x.last.excess > 0 ? ", kelebihan " + f(x.last.excess) + " jadi kredit" : "") + ".";
+  if (!lc.hidden) lc.textContent = "Siklus terakhir selesai: pemasukan " + f(x.last.income) + " diproses penuh. Kewajiban " + f(x.last.met) + " terpenuhi" +
+    (x.last.invested > 0 ? " dengan investasi " + f(x.last.invested) : "") +
+    (x.last.credit > 0 ? (x.last.invested > 0 ? " dan" : " dengan") + " kredit " + f(x.last.credit) : "") +
+    (x.last.excess > 0 ? ". Kelebihan " + f(x.last.excess) + " jadi kredit" : "") + ".";
   document.getElementById("dPct").textContent = x.unproc > 0 ? (Math.round(x.pctAvg * 10) / 10).toLocaleString("id-ID") + "%" : "-";
   document.getElementById("dLife").textContent = f(x.life);
   document.getElementById("dCredRow").hidden = !(x.credit > 0);
@@ -548,9 +604,9 @@ function extras(inv) {
 const DEMO = "Data contoh";
 function welcomeHtml() {
   return `<div class="welcome"><h2>Mulai dari sini</h2><ol>
-    <li>Tekan <b>Catat baru</b>, lalu catat uang yang masuk ke tas atau ke bank.</li>
-    <li>Di panel kiri, aplikasi menghitung berapa yang harus kamu investasikan. Persennya bisa diatur di Aturan investasi.</li>
-    <li>Setelah berinvestasi, catat lewat tombol hijau. Hitungannya lalu mulai lagi dari nol.</li>
+    <li>Tekan <b>Catat baru</b>, lalu catat uang yang masuk ke tas atau ke bank. Tiap pemasukan punya persen sendiri menurut nominalnya: ${rule.low}% di bawah ${f(rule.limit)}, ${rule.high}% mulai ${f(rule.limit)}.</li>
+    <li>Di panel kiri, <b>Harus diinvestasikan</b> adalah jumlah kewajiban dari semua pemasukan yang belum diproses.</li>
+    <li>Catat investasimu lewat tombol hijau atau Catat baru. Investasi sebagian hanya mengurangi target dan memproses pemasukan yang paling lama dulu. Siklus selesai setelah seluruh kewajiban terpenuhi, lalu hitungan mulai lagi dari nol.</li>
   </ol><button class="btn pri" onclick="loadDemo()">Coba dengan data contoh</button><p class="wnote">${user ? "Datanya tersimpan di akunmu." : "Bisa dicoba tanpa login. Datanya tersimpan di perangkat ini. Kalau kamu login, datanya disimpan di Firebase milik pembuat website dan secara teknis bisa dilihat pembuatnya."}</p></div>`;
 }
 
@@ -560,11 +616,11 @@ function draw() {
   let prev = null, html = "";
   for (let n = cx.order.length - 1; n >= 0; n--) {
     const i = cx.order[n], r = d[i];
-    if (closed[i] !== undefined) html += `<div class="cyc"><span class="line"></span><span>Siklus selesai: <b class="amt">${f(closed[i])}</b> diinvestasikan</span><span class="line"></span></div>`;
+    if (closed[i] !== undefined) html += `<div class="cyc"><span class="line"></span><span>Siklus selesai: kewajiban <b class="amt">${f(closed[i])}</b> terpenuhi</span><span class="line"></span></div>`;
     const k = /^\d{4}-\d{2}/.test(r.date) ? r.date.slice(0, 7) : "";
     if (k !== prev) { html += `<div class="mhead">${monthLabel(k)}</div>`; prev = k; }
     html += `<details class="item"${i === keepOpen ? " open" : ""}>
-      <summary class="irow" id="s${i}">${summaryHtml(r)}</summary>
+      <summary class="irow" id="s${i}">${summaryHtml(r, cx, i)}</summary>
       <div class="edit">
         <div class="top">
           <input type="date" aria-label="Tanggal" value="${esc(r.date)}" onchange="upd(${i},'date',this.value)">
@@ -591,10 +647,7 @@ function draw() {
 
 window.upd = (i, k, v) => {
   d[i][k] = k === "amount" ? Math.max(0, +v || 0) : v;
-  if (k === "type") {
-    if (v === "tas" || v === "bank") { if (!d[i].rl) d[i].rl = Object.assign({}, rule); }
-    else delete d[i].rl;
-  }
+  if (k === "type" && (v === "tas" || v === "bank") && !d[i].rl) d[i].rl = Object.assign({}, rule);
   save();
   if (k === "date" || k === "type") { keepOpen = i; draw(); } else refresh();
 };
@@ -604,13 +657,28 @@ function setType(t) {
   qType = t;
   document.querySelectorAll("#chips .chip").forEach(b => b.setAttribute("aria-checked", String(b.dataset.t === t)));
 }
-// Peringatan lembut (tidak melarang): jumlah lebih besar dari yang tercatat.
+// Saldo tas dan bank pada tanggal tertentu (catatan yang bertanggal sama atau lebih awal ikut dihitung).
+function balAt(date) {
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "9999-99-99";
+  let t = 0, b = 0;
+  d.forEach(r => {
+    if (dkey(r) > key) return;
+    if (r.type === "tas") t += r.amount;
+    else if (r.type === "bank") b += r.amount;
+    else if (r.type === "pindah") { t -= r.amount; b += r.amount; }
+    else b -= r.amount;
+  });
+  return {tas: t, bank: b};
+}
+// Peringatan jelas (tidak melarang): pemindahan atau investasi lebih besar dari saldo yang tercatat pada tanggal itu.
 function checkWarn() {
   const w = document.getElementById("qWarn");
-  const amt = parseNum(document.getElementById("qAmt").value), x = calc();
+  const amt = parseNum(document.getElementById("qAmt").value), date = document.getElementById("qDate").value || today();
   let msg = "";
-  if (amt > 0 && qType === "pindah" && amt > Math.max(0, x.balTas)) msg = "Saldo di tas yang tercatat baru " + f(Math.max(0, x.balTas)) + ", lebih kecil dari jumlah ini. Tetap bisa disimpan.";
-  if (amt > 0 && qType === "invest" && amt > Math.max(0, x.balBank)) msg = "Saldo di bank yang tercatat baru " + f(Math.max(0, x.balBank)) + ", lebih kecil dari jumlah ini. Tetap bisa disimpan.";
+  if (amt > 0 && (qType === "pindah" || qType === "invest")) {
+    const b = balAt(date), where = qType === "pindah" ? "tas" : "bank", have = Math.max(0, qType === "pindah" ? b.tas : b.bank);
+    if (amt > have) msg = "Saldo tidak cukup. Saldo di " + where + " pada tanggal ini baru " + f(have) + ", jadi " + (qType === "pindah" ? "pemindahan" : "investasi") + " ini melebihi saldo sebesar " + f(amt - have) + ". Tetap bisa disimpan, tapi saldo " + where + " akan negatif sampai pemasukan atau pemindahan yang belum tercatat ditambahkan.";
+  }
   w.textContent = msg;
   w.hidden = !msg;
 }
